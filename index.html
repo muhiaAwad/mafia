@@ -37,6 +37,10 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--red);flex:none;ma
 .err{color:#ff8a97;font-weight:600;min-height:1.6em}
 .hero{text-align:center;padding-top:10px}
 .chip{display:inline-block;font-size:13px;font-weight:600;line-height:1.5;padding:2px 10px;border-radius:99px;color:#fff;background:var(--townD);white-space:nowrap;vertical-align:middle}
+.sess{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;background:#f5d98a;color:#2a1a10;border-radius:16px;padding:10px 16px;margin:10px 0;text-align:center}
+.sess span{font-weight:700;margin-left:10px}
+.sess b{font:700 34px/1.1 "Reem Kufi",sans-serif;direction:ltr;letter-spacing:.06em}
+.sess small{flex-basis:100%;font-size:14px;margin-top:2px}
 .chip.mafia{background:var(--red)}.chip.jester{background:var(--jest)}.chip.word{background:#f5d98a;color:#2a1a10;font-size:15px}
 /* cards */
 .card{border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
@@ -246,6 +250,8 @@ function rolesFor(c,rd){
 }
 function wordIdx(s,rd){var w=0,prev=-1;for(var r=1;r<=rd;r++){w=mix(s^0x5bd1e995,r*7+3)%WORDS.length;if(w===prev)w=(w+1)%WORDS.length;prev=w}return w}
 function word(c,rd){return WORDS[wordIdx(c.s,rd)]}
+function sessNo(c){return 1000+(mix(c.s,0x51ED)%9000)}
+function sessBox(c,note){return '<div class="sess"><span>رقم الجلسة</span><b>'+sessNo(c)+'</b>'+(note?'<small>'+note+'</small>':'')+'</div>'}
 function b64e(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)))}
 function encCfg(c){return b64e(JSON.stringify({v:1,s:c.s,n:c.n,m:c.m,f:c.f}))}
@@ -315,7 +321,7 @@ function copyText(t){
  try{var ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,t.length);var ok=document.execCommand('copy');ta.remove();if(ok){toast('انسخ الرابط ✓');return}}catch(e){}
  fallback();
 }
-function shareMsg(rd){return '🎭 لعبة المافيا'+(rd>1?' — الجولة '+rd:'')+'\nافتح الرابط واضغط على اسمك عشان تشوف كرتك:\n'+gameLink(H.cfg,rd)}
+function shareMsg(rd){return '🎭 لعبة المافيا — جلسة رقم '+sessNo(H.cfg)+(rd>1?' · الجولة '+rd:'')+'\nافتح الرابط واضغط على اسمك عشان تشوف كرتك:\n'+gameLink(H.cfg,rd)}
 
 /* ===== speech, wake lock, beep ===== */
 var canSpeak=('speechSynthesis' in window)&&typeof SpeechSynthesisUtterance!=='undefined';
@@ -395,7 +401,7 @@ function vHome(){
  var live=H.cfg&&P().length&&H.phase&&H.phase!=='over';
  return '<header class="hero"><h1>مافيا</h1><p class="lead">الحكم يدير اللعبة من جواله، وكل لاعب يفتح الرابط ويشوف كرته السري.</p></header>'+
  '<div class="fan">'+back()+face(1)+face(3)+face(2)+'</div>'+
- '<div class="stack">'+(live?'<button class="btn p w" data-act="resume">كمّل اللعبة (الجولة '+H.rd+')</button>':'')+
+ '<div class="stack">'+(live?'<button class="btn p w" data-act="resume">كمّل اللعبة (جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+')</button>':'')+
  '<button class="btn w'+(live?'':' p')+'" data-act="setup">'+(live?'لعبة جديدة / تعديل اللاعبين':'أنا الحكم — ابدأ لعبة')+'</button>'+
  '<button class="btn w" data-act="phelp">أنا لاعب</button></div>'+
  '<h3>الأدوار</h3>'+rolesList()+
@@ -434,6 +440,7 @@ function plist(withRoles,game){
 function vDeal(){
  var link=gameLink(H.cfg,H.rd),w=word(H.cfg,H.rd),hasShare=!!navigator.share;
  return top('home','الرئيسية')+
+ sessBox(H.cfg,'قل الرقم للعيال، ولازم يطلع نفسه عند الكل فوق كروتهم.')+
  '<h2>الجولة '+H.rd+' <span class="chip word">رمزها: '+w+'</span></h2>'+
  (H.rd===1?'<p class="mut">أرسل الرابط للعيال، وكل واحد يفتحه ويضغط على اسمه ويقلب كرته.</p>':
  '<p class="mut">قل للعيال: «جولة جديدة!». اللي الرابط مفتوح عنده يضغط «جولة جديدة» لين يطلع له رمز <b>«'+w+'»</b>، واللي يفتح الرابط من جديد يطلع له على طول.</p>')+
@@ -510,7 +517,7 @@ function vExpel(){
 }
 function vOver(){
  var W={town:['المدينة فازت!','طردوا كل المافيا.','citizen'],mafia:['المافيا فازت!','صار عدد المافيا يساوي الباقين.','mafia'],jester:['المهرّج فاز!','طردوه بالتصويت مثل ما يبي.','jester']}[H.winner]||['انتهت اللعبة','','citizen'];
- return top('home','الرئيسية')+'<div class="stage win">'+sym(W[2])+'<h2 style="margin-top:12px">'+W[0]+'</h2><p class="mut">'+W[1]+'</p></div>'+
+ return top('home','الرئيسية')+'<p class="mut c" style="margin:0 0 8px">جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+'</p><div class="stage win">'+sym(W[2])+'<h2 style="margin-top:12px">'+W[0]+'</h2><p class="mut">'+W[1]+'</p></div>'+
  '<h3>الأدوار</h3>'+plist(true,false)+
  '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="newround">جولة جديدة بنفس اللاعبين</button><button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>'+logView();
 }
@@ -519,7 +526,7 @@ function vGame(){
  if(H.phase==='over')return vOver();
  var t=H.phase==='night'?'الليلة '+H.night:H.phase==='dawn'?'صباح اليوم '+H.night:'النهار '+H.night;
  var body={night:vNight,dawn:vDawn,day:vDay,vote:vVote,expel:vExpel}[H.phase]();
- return top('home','الرئيسية')+'<div class="bar"><div><div class="phase">'+t+'</div><div class="mut">الجولة '+H.rd+' · باقي '+aliveIdx().length+' من '+P().length+'</div></div>'+
+ return top('home','الرئيسية')+'<div class="bar"><div><div class="phase">'+t+'</div><div class="mut">جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+' · باقي '+aliveIdx().length+' من '+P().length+'</div></div>'+
  '<div class="tools"><button data-act="undo"'+(hist.length?'':' disabled')+'>تراجع</button><button data-act="roster">'+(rosterOpen?'خبّ':'اللاعبين')+'</button></div></div>'+
  (rosterOpen?plist(true,true)+'<div style="height:12px"></div>':'')+body+logView()+
  '<p class="c"><button class="link" data-act="end">'+(endArm?'متأكد؟ اضغط مرة ثانية لإنهاء اللعبة':'إنهاء اللعبة')+'</button></p>';
@@ -544,10 +551,10 @@ function vPlayer(){
  var c=PL.c,head=top('leave','الرئيسية');
  if(!PL.name){
   if(PL.ask!=null)return head+'<h2>أنت '+esc(c.n[PL.ask])+'؟</h2><p class="mut">تأكد إنه اسمك، لأن الكرت سري.</p><div class="stack"><button class="btn p w" data-act="meok">إيه، هذا أنا</button><button class="btn w" data-act="meno">لا، رجوع</button></div>';
-  return head+'<h2>وش اسمك؟</h2><p class="mut">اضغط على اسمك ويطلع لك كرتك.</p><div class="pick">'+c.n.map(function(n,i){return '<button data-act="me" data-i="'+i+'">'+esc(n)+'</button>'}).join('')+'</div>';
+  return head+sessBox(c,'تأكد إنه نفس الرقم اللي قاله الحكم.')+'<h2>وش اسمك؟</h2><p class="mut">اضغط على اسمك ويطلع لك كرتك.</p><div class="pick">'+c.n.map(function(n,i){return '<button data-act="me" data-i="'+i+'">'+esc(n)+'</button>'}).join('')+'</div>';
  }
  var i=c.n.indexOf(PL.name),r=rolesFor(c,PL.rd)[i];
- return head+'<p class="c" style="margin:0"><span class="chip word">الجولة '+PL.rd+' · رمزها: '+word(c,PL.rd)+'</span></p>'+
+ return head+'<p class="c" style="margin:0"><span class="chip word">جلسة '+sessNo(c)+' · الجولة '+PL.rd+' · رمزها: '+word(c,PL.rd)+'</span></p>'+
  cardView(r,'كرت '+esc(PL.name),!!(c.f&1),matesFor(c,PL.rd,i),'')+
  '<div class="rbox"><b>الحكم بدأ جولة جديدة؟</b><p class="mut">اضغط الزر وتأكد إن الرمز نفس اللي قاله الحكم.</p>'+
  '<button class="btn p w" data-act="rnext">جولة جديدة (الجولة '+(PL.rd+1)+')</button>'+
@@ -626,7 +633,7 @@ document.addEventListener('click',function(e){
   case 'meok':if(PL&&PL.ask!=null){PL.name=PL.c.n[PL.ask];PL.ask=null;flipped=false;savePL()}render();try{window.scrollTo(0,0)}catch(x){}break;
   case 'meno':if(PL)PL.ask=null;render();break;
   case 'notme':if(PL){PL.name=null;PL.ask=null;flipped=false;savePL()}render();break;
-  case 'rnext':if(PL&&PL.rd<99){PL.rd++;flipped=false;savePL();render();try{window.scrollTo(0,0)}catch(x){}toast('الجولة '+PL.rd+' · رمزها: '+word(PL.c,PL.rd))}break;
+  case 'rnext':if(PL&&PL.rd<99){PL.rd++;flipped=false;savePL();render();try{window.scrollTo(0,0)}catch(x){}toast('جلسة '+sessNo(PL.c)+' · الجولة '+PL.rd+' · رمزها: '+word(PL.c,PL.rd))}break;
   case 'rprev':if(PL&&PL.rd>1){PL.rd--;flipped=false;savePL();render();try{window.scrollTo(0,0)}catch(x){}}break;
  }
 });
@@ -644,7 +651,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='Enter'&&t.getAttribute&&t.getAttribute('data-name')!=null){e.preventDefault();var ins=app.querySelectorAll('[data-name]'),k=parseInt(t.getAttribute('data-name'),10);if(k<ins.length-1)ins[k+1].focus();else t.blur()}});
 
 route();
-window.__mafia={rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
+window.__mafia={sessNo:sessNo,rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
 })();
 </script>
 </body>
