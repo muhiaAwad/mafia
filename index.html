@@ -41,6 +41,12 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--red);flex:none;ma
 .sess span{font-weight:700;margin-left:10px}
 .sess b{font:700 34px/1.1 "Reem Kufi",sans-serif;direction:ltr;letter-spacing:.06em}
 .sess small{flex-basis:100%;font-size:14px;margin-top:2px}
+.conn{font-size:14px;font-weight:600;border-radius:12px;padding:9px 12px;margin:0 0 10px;background:var(--bg3);color:var(--mut)}
+.conn.ok{color:#8fe3a5}.conn.fail{color:#ffc29a}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#7d6f6a;margin-left:6px;vertical-align:middle}
+.dot.ok{background:#3ccf6e;box-shadow:0 0 0 3px rgba(60,207,110,.2)}.dot.fail{background:#e0a33c}
+.pst{font-size:13px;font-weight:600;color:var(--mut);margin-right:8px;white-space:nowrap}.pst.ok{color:#8fe3a5}
+.danger{color:#ff8a97}
 .chip.mafia{background:var(--red)}.chip.jester{background:var(--jest)}.chip.word{background:#f5d98a;color:#2a1a10;font-size:15px}
 /* cards */
 .card{border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
@@ -267,17 +273,27 @@ function decCfg(g){
 }
 function baseUrl(){return location.href.split('#')[0]}
 function gameLink(c,rd){return baseUrl()+'#g='+encCfg(c)+'&r='+rd}
+/* ===== live session over ntfy.sh ===== */
+var NT=window.MAFIA_NT||'https://ntfy.sh/';
+function topicOf(c){return 'mafia_'+c.s.toString(36)+'_'+mix(c.s,0x7A11).toString(36)}
+function presTopicOf(c){return topicOf(c)+'_p'}
+function ntPost(topic,obj){return fetch(NT+topic+'?firebase=no',{method:'POST',body:JSON.stringify(obj)}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r})}
+function ntLatest(topic){return fetch(NT+topic+'/json?poll=1&since=latest',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(function(t){var last=null;t.split('\n').forEach(function(l){if(!l)return;try{var o=JSON.parse(l);if(o.event==='message')last=o}catch(e){}});return last})}
+function ntSub(topic,since,onMsg,onOpen,onErr){var es;try{es=new EventSource(NT+topic+'/sse'+(since?'?since='+encodeURIComponent(since):''))}catch(e){onErr(null);return null}
+ es.onopen=function(){onOpen(es)};es.onerror=function(){onErr(es)};es.onmessage=function(e){try{var o=JSON.parse(e.data);if(o.event==='message')onMsg(o)}catch(x){}};return es}
+function liveBody(o){try{var d=JSON.parse(o.message);return (d&&d.v===1)?d:null}catch(e){return null}}
+function buzz(){try{if(navigator.vibrate)navigator.vibrate([150,80,150])}catch(e){}}
 function readHash(){var h=location.hash.replace(/^#/,''),o={};h.split('&').forEach(function(p){var i=p.indexOf('=');if(i>0)o[p.slice(0,i)]=p.slice(i+1)});return o}
 
 /* ===== storage ===== */
 var store={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}},del:function(k){try{localStorage.removeItem(k)}catch(e){}}};
 var KEY='mafia2-host',LAST='mafia2-last';
 var DEF_OPTS={silence:true,doctor:true,detective:true,sniper:true,jester:false,surprise:false,reveal:true};
-function freshH(){return {names:['','','','','',''],mafia:1,opts:JSON.parse(JSON.stringify(DEF_OPTS)),cfg:null,rd:1,players:[],phase:'',night:1,step:0,N:{},sniperUsed:false,dawn:null,votes:{},expelled:null,winner:null,log:[]}}
+function freshH(){return {names:['','','','','',''],mafia:1,opts:JSON.parse(JSON.stringify(DEF_OPTS)),cfg:null,rd:1,players:[],phase:'',night:1,step:0,N:{},sniperUsed:false,dawn:null,votes:{},expelled:null,winner:null,log:[],ended:false,sent:'',sentAt:0}}
 var H;try{H=JSON.parse(store.get(KEY))}catch(e){H=null}
 if(!H||!Array.isArray(H.names)||typeof H.opts!=='object')H=freshH();
 for(var dk in DEF_OPTS)if(typeof H.opts[dk]!=='boolean')H.opts[dk]=DEF_OPTS[dk];
-if(!H.N)H.N={};if(!H.votes)H.votes={};if(!H.log)H.log=[];if(!Array.isArray(H.players))H.players=[];
+if(!H.N)H.N={};if(typeof H.ended!=='boolean')H.ended=false;if(typeof H.sent!=='string')H.sent='';if(!H.votes)H.votes={};if(!H.log)H.log=[];if(!Array.isArray(H.players))H.players=[];
 var hist=[];
 function save(){store.set(KEY,JSON.stringify(H))}
 function commit(fn){hist.push(JSON.stringify(H));if(hist.length>80)hist.shift();fn();save();render()}
@@ -396,18 +412,53 @@ function tToggle(){
 }
 
 /* ===== views: home ===== */
+/* ===== narrator: push session state + see who joined ===== */
+var NQ=[],nSending=false,nFail=0,nTimer=null,NET={pub:'idle'};
+function curKey(){return (H.ended?'end':'live')+':'+H.rd}
+function pubState(){if(!H.cfg)return;queuePost(topicOf(H.cfg),{v:1,st:H.ended?'end':'live',rd:H.rd,at:Date.now()})}
+function queuePost(topic,b){NQ=NQ.filter(function(x){return x.topic!==topic});NQ.push({topic:topic,b:b});NET.pub='sending';paintConn();flushQ()}
+function flushQ(){
+ if(nSending||!NQ.length)return;var it=NQ[0];nSending=true;
+ ntPost(it.topic,it.b).then(function(){
+  nSending=false;nFail=0;var k=NQ.indexOf(it);if(k>=0)NQ.splice(k,1);
+  if(H.cfg&&it.topic===topicOf(H.cfg)){H.sent=it.b.st+':'+it.b.rd;H.sentAt=Date.now();save()}
+  NET.pub=NQ.length?'sending':'ok';paintConn();flushQ();
+ },function(){nSending=false;nFail++;NET.pub='fail';paintConn();clearTimeout(nTimer);nTimer=setTimeout(flushQ,Math.min(30000,3000*Math.pow(2,Math.min(nFail-1,4))))});
+}
+function connState(){if(NET.pub==='fail')return 'fail';if(NET.pub==='sending')return 'sending';return (H.cfg&&H.sent===curKey())?'ok':'sending'}
+function connText(){var c=connState();
+ if(H.ended)return c==='ok'?'✓ وصل لجوالاتهم إن الجلسة انتهت.':c==='fail'?'⚠ ما قدرت أوصل لجوالاتهم، أحاول مرة ثانية…':'جاري إبلاغ جوالاتهم…';
+ return c==='ok'?'الجلسة حيّة: أي جولة توزّعها توصل لجوالاتهم لحالها.':c==='fail'?'ما قدرت أوصل لجوالاتهم، وأحاول مرة ثانية. لين يرجع الاتصال، خلّهم يضغطون «جولة جديدة» بأنفسهم.':'جاري الإرسال لجوالاتهم…'}
+function connHtml(){var c=connState();return '<p class="conn '+(c==='ok'?'ok':c==='fail'?'fail':'')+'" id="conn"><span class="dot '+(c==='ok'?'ok':c==='fail'?'fail':'')+'"></span>'+connText()+'</p>'}
+function paintConn(){var e=document.getElementById('conn');if(e)e.outerHTML=connHtml();var d=document.getElementById('cdot');if(d){var c=connState();d.className='dot '+(c==='ok'?'ok':c==='fail'?'fail':'')}}
+var PRES={},presES=null,presTopic='';
+function ensurePres(){
+ if(!H.cfg||H.ended){closePres();return}
+ var t=presTopicOf(H.cfg);if(presES&&presTopic===t&&presES.readyState!==2)return;
+ closePres();presTopic=t;PRES={};
+ presES=ntSub(t,'all',function(o){var d=liveBody(o);if(!d||typeof d.n!=='number'||!H.cfg||H.cfg.n[d.n]!==d.name)return;
+  var q=PRES[d.n]||(PRES[d.n]={join:false,seen:{}});q.join=true;if(d.k==='seen'&&d.rd)q.seen[d.rd]=true;paintPres()},function(){},function(es){if(es&&es.readyState===2&&presES===es){presES=null;setTimeout(ensurePres,15000)}});
+}
+function closePres(){if(presES){try{presES.close()}catch(e){}}presES=null;presTopic=''}
+function presTag(i){var q=PRES[i];if(q&&q.seen[H.rd])return '<span class="pst ok" data-pi="'+i+'">✓ شاف كرته</span>';if(q&&q.join)return '<span class="pst" data-pi="'+i+'">دخل الجلسة</span>';return '<span class="pst" data-pi="'+i+'"></span>'}
+function paintPres(){var els=app.querySelectorAll('[data-pi]');for(var k=0;k<els.length;k++){var i=parseInt(els[k].getAttribute('data-pi'),10),t=document.createElement('span');t.innerHTML=presTag(i);els[k].parentNode.replaceChild(t.firstChild,els[k])}}
+var sessArm=false;
+function endSessBtn(){return '<p class="c"><button class="link danger" data-act="endsess">'+(sessArm?'متأكد؟ اضغط مرة ثانية — بيطلع الكل من الجلسة':'إنهاء الجلسة (يطلّع الكل)')+'</button></p>'}
+function vEnded(){return top('home','الرئيسية')+sessBox(H.cfg,'')+connHtml()+'<div class="stage c"><h2>الجلسة انتهت</h2><p class="mut">جوالات العيال يطلع فيها «الحكم أنهى الجلسة» والكروت مخفية.</p></div><div class="stack" style="margin-top:14px"><button class="btn p w" data-act="setup">ابدأ جلسة جديدة</button><button class="btn w" data-act="reopen">رجّع نفس الجلسة</button></div>'}
+
 var view='home',showRoles=false,rosterOpen=false,endArm=false,peekIdx=-1,peekFrom='deal';
 function vHome(){
- var live=H.cfg&&P().length&&H.phase&&H.phase!=='over';
+ var live=H.cfg&&!H.ended&&P().length&&H.phase&&H.phase!=='over',ended=H.cfg&&H.ended;
  return '<header class="hero"><h1>مافيا</h1><p class="lead">الحكم يدير اللعبة من جواله، وكل لاعب يفتح الرابط ويشوف كرته السري.</p></header>'+
  '<div class="fan">'+back()+face(1)+face(3)+face(2)+'</div>'+
- '<div class="stack">'+(live?'<button class="btn p w" data-act="resume">كمّل اللعبة (جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+')</button>':'')+
- '<button class="btn w'+(live?'':' p')+'" data-act="setup">'+(live?'لعبة جديدة / تعديل اللاعبين':'أنا الحكم — ابدأ لعبة')+'</button>'+
+ '<div class="stack">'+(ended?'<p class="note c" style="margin:0 0 4px">الجلسة '+sessNo(H.cfg)+' انتهت. <button class="link" data-act="reopen">رجّعها</button></p>':'')+(live?'<button class="btn p w" data-act="resume">كمّل اللعبة (جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+')</button>':'')+
+ '<button class="btn w'+(live?'':' p')+'" data-act="setup">'+(live?'جلسة جديدة / تعديل اللاعبين':'أنا الحكم — ابدأ جلسة')+'</button>'+
  '<button class="btn w" data-act="phelp">أنا لاعب</button></div>'+
  '<h3>الأدوار</h3>'+rolesList()+
  '<h3>كيف نلعب</h3><ol class="steps">'+
  '<li>الحكم يكتب أسماء اللاعبين، والأدوار تتوزّع عشوائي كل جولة.</li>'+
- '<li>الحكم يرسل رابط اللعبة بالقروب، وكل لاعب يفتحه ويضغط على اسمه ويقلب كرته.</li>'+
+ '<li>الحكم يرسل رابط الجلسة بالقروب، وكل لاعب يفتحه ويضغط على اسمه ويقلب كرته.</li>'+
+ '<li>الحكم يتحكم بالجلسة: لما يوزّع جولة جديدة تتغير كروت الكل لحالها، ولما ينهي الجلسة تختفي الكروت.</li>'+
  '<li>بالليل الكل يغمض، والحكم يقرأ من جواله وينادي كل دور بالترتيب.</li>'+
  '<li>بالنهار تتناقشون وتصوّتون، واللي ياخذ أكثر أصوات ينطرد.</li>'+
  '<li>المدينة تفوز إذا طردت كل المافيا، والمافيا تفوز إذا صار عددها يساوي الباقين.</li></ol>';
@@ -435,25 +486,26 @@ function vSetup(){
 /* ===== views: deal / share ===== */
 function plist(withRoles,game){
  var s=(game&&H.dawn&&(H.phase==='dawn'||H.phase==='day'||H.phase==='vote'))?H.dawn.silenced:null;
- return '<div class="plist">'+P().map(function(p,i){return '<div class="r'+(p.alive?'':' dead')+'"><span><span class="nm">'+esc(p.name)+'</span>'+(withRoles?' '+chip(p.role)+' <span class="mut">'+R[p.role].n+(p.alive?(i===s?' · مسكّت':''):' · طلع')+'</span>':'')+'</span><button class="sm" data-act="peek" data-i="'+i+'">كرته</button></div>'}).join('')+'</div>';
+ return '<div class="plist">'+P().map(function(p,i){return '<div class="r'+(p.alive?'':' dead')+'"><span><span class="nm">'+esc(p.name)+'</span>'+(game?'':presTag(i))+(withRoles?' '+chip(p.role)+' <span class="mut">'+R[p.role].n+(p.alive?(i===s?' · مسكّت':''):' · طلع')+'</span>':'')+'</span><button class="sm" data-act="peek" data-i="'+i+'">كرته</button></div>'}).join('')+'</div>';
 }
 function vDeal(){
+ if(H.ended)return vEnded();
  var link=gameLink(H.cfg,H.rd),w=word(H.cfg,H.rd),hasShare=!!navigator.share;
  return top('home','الرئيسية')+
- sessBox(H.cfg,'قل الرقم للعيال، ولازم يطلع نفسه عند الكل فوق كروتهم.')+
+ sessBox(H.cfg,'قل الرقم للعيال، ولازم يطلع نفسه عند الكل فوق كروتهم.')+connHtml()+
  '<h2>الجولة '+H.rd+' <span class="chip word">رمزها: '+w+'</span></h2>'+
  (H.rd===1?'<p class="mut">أرسل الرابط للعيال، وكل واحد يفتحه ويضغط على اسمه ويقلب كرته.</p>':
- '<p class="mut">قل للعيال: «جولة جديدة!». اللي الرابط مفتوح عنده يضغط «جولة جديدة» لين يطلع له رمز <b>«'+w+'»</b>، واللي يفتح الرابط من جديد يطلع له على طول.</p>')+
+ '<p class="mut">الجولة الجديدة توصل لجوالاتهم لحالها ويطلع لهم تنبيه. تأكد إن الرمز <b>«'+w+'»</b> نفسه عند الكل.</p>')+
  '<div class="share">'+qrSvg(link)+
  '<div class="row">'+(hasShare?'<button class="p" data-act="nshare">مشاركة الرابط</button>':'')+
  '<a class="btn'+(hasShare?'':' p')+'" href="https://wa.me/?text='+encodeURIComponent(shareMsg(H.rd))+'" target="_blank" rel="noopener">واتساب</a>'+
  '<button data-act="copylink">نسخ الرابط</button></div></div>'+
  '<label class="opt"><span><b>اعرض الأدوار</b><small>لك أنت بس، خبّها قبل توري أحد جوالك</small></span><input type="checkbox" data-tog="roles"'+(showRoles?' checked':'')+'></label>'+
- '<p class="mut" style="margin-top:12px">أحد ما قدر يفتح الرابط؟ اضغط «كرته» وعطه جوالك يشوف كرته.</p>'+
+ '<p class="mut" style="margin-top:12px">قدّام كل اسم يطلع لك إذا دخل الجلسة وشاف كرته. وأحد ما قدر يفتح الرابط؟ اضغط «كرته» وعطه جوالك.</p>'+
  plist(showRoles,false)+
  '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="start">ابدأ الليلة الأولى</button>'+
  '<button class="btn w" data-act="newround">وزّع أدوار جديدة (جولة '+(H.rd+1)+')</button>'+
- '<button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>';
+ '<button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>'+endSessBtn();
 }
 function vPeek(){
  var p=P()[peekIdx];if(!p){view=peekFrom;return render()}
@@ -519,17 +571,17 @@ function vOver(){
  var W={town:['المدينة فازت!','طردوا كل المافيا.','citizen'],mafia:['المافيا فازت!','صار عدد المافيا يساوي الباقين.','mafia'],jester:['المهرّج فاز!','طردوه بالتصويت مثل ما يبي.','jester']}[H.winner]||['انتهت اللعبة','','citizen'];
  return top('home','الرئيسية')+'<p class="mut c" style="margin:0 0 8px">جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+'</p><div class="stage win">'+sym(W[2])+'<h2 style="margin-top:12px">'+W[0]+'</h2><p class="mut">'+W[1]+'</p></div>'+
  '<h3>الأدوار</h3>'+plist(true,false)+
- '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="newround">جولة جديدة بنفس اللاعبين</button><button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>'+logView();
+ '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="newround">جولة جديدة بنفس اللاعبين</button><button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>'+logView()+endSessBtn();
 }
 function logView(){return H.log.length?'<details class="log"><summary>سجل اللعبة (لك بس)</summary><ul>'+H.log.map(function(l){return '<li>'+l+'</li>'}).join('')+'</ul></details>':''}
 function vGame(){
  if(H.phase==='over')return vOver();
  var t=H.phase==='night'?'الليلة '+H.night:H.phase==='dawn'?'صباح اليوم '+H.night:'النهار '+H.night;
  var body={night:vNight,dawn:vDawn,day:vDay,vote:vVote,expel:vExpel}[H.phase]();
- return top('home','الرئيسية')+'<div class="bar"><div><div class="phase">'+t+'</div><div class="mut">جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+' · باقي '+aliveIdx().length+' من '+P().length+'</div></div>'+
+ return top('home','الرئيسية')+'<div class="bar"><div><div class="phase">'+t+'</div><div class="mut"><span class="dot" id="cdot"></span>جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+' · باقي '+aliveIdx().length+' من '+P().length+'</div></div>'+
  '<div class="tools"><button data-act="undo"'+(hist.length?'':' disabled')+'>تراجع</button><button data-act="roster">'+(rosterOpen?'خبّ':'اللاعبين')+'</button></div></div>'+
  (rosterOpen?plist(true,true)+'<div style="height:12px"></div>':'')+body+logView()+
- '<p class="c"><button class="link" data-act="end">'+(endArm?'متأكد؟ اضغط مرة ثانية لإنهاء اللعبة':'إنهاء اللعبة')+'</button></p>';
+ '<p class="c"><button class="link" data-act="end">'+(endArm?'متأكد؟ اضغط مرة ثانية لإنهاء الجولة':'إنهاء الجولة')+'</button></p>'+endSessBtn();
 }
 
 /* ===== views: player (game link) ===== */
@@ -542,13 +594,45 @@ function loadPlayer(){
  var rd=Math.max(lr,st.rd>=1&&st.rd<=99?st.rd:1);
  var name=(st.name&&c.n.indexOf(st.name)>=0)?st.name:null;
  if(PL&&!PL.bad&&PL.key===key&&PL.rd!==rd)flipped=false;
- PL={c:c,key:key,rd:rd,name:name,ask:null};savePL();
+ PL={c:c,key:key,rd:rd,name:name,ask:null,ended:false};savePL();
  store.set(LAST,location.href);
+ playerConnect(true);if(name)presSend('join');
 }
+var LV={conn:'wait',got:false,at:0,es:null,topic:'',timer:null};
+function playerConnect(force){
+ if(!PL||PL.bad)return;var t=topicOf(PL.c);
+ if(!force&&LV.topic===t&&LV.es&&LV.es.readyState!==2)return;
+ playerDisconnect();LV={conn:'wait',got:false,at:0,es:null,topic:t,timer:null};
+ LV.timer=setTimeout(function(){if(LV.topic===t&&LV.conn==='wait'){LV.conn='off';if(view==='player')render()}},9000);
+ var since=String(Math.floor(Date.now()/1000)-3);
+ ntLatest(t).then(function(o){if(o){since=o.id;applyLive(o,true)}},function(){}).then(function(){
+  if(LV.topic!==t)return;
+  LV.es=ntSub(t,since,function(o){applyLive(o,false)},function(){clearTimeout(LV.timer);if(LV.conn!=='ok'){LV.conn='ok';if(view==='player')render()}},function(es){if(es&&es.readyState===2&&LV.es===es){LV.conn='off';if(view==='player')render();setTimeout(function(){if(view==='player'&&PL&&!PL.bad&&LV.es===es&&document.visibilityState!=='hidden')playerConnect(true)},15000)}});
+ });
+}
+function playerDisconnect(){clearTimeout(LV.timer);if(LV.es){try{LV.es.close()}catch(e){}}LV.es=null;LV.topic=''}
+function applyLive(o,initial){
+ if(!PL||PL.bad)return;var d=liveBody(o);if(!d||typeof d.at!=='number'||d.at<=LV.at)return;
+ var wasGot=LV.got,changed=false;LV.at=d.at;LV.got=true;LV.conn='ok';clearTimeout(LV.timer);
+ if(d.st==='end'){if(!PL.ended){PL.ended=true;flipped=false;changed=true;if(!initial){toast('الحكم أنهى الجلسة');buzz()}}}
+ else if(d.st==='live'){
+  if(PL.ended){PL.ended=false;changed=true}
+  if(d.rd>=1&&d.rd<=99&&d.rd!==PL.rd){PL.rd=d.rd;flipped=false;savePL();changed=true;if(!initial&&PL.name){toast('جولة جديدة! اقلب كرتك');buzz()}}
+ }
+ if((changed||!wasGot)&&view==='player'){render();if(changed&&!initial){try{window.scrollTo(0,0)}catch(e){}}}
+}
+function presSend(k){
+ if(!PL||PL.bad||!PL.name||PL.ended)return;var i=PL.c.n.indexOf(PL.name);if(i<0)return;
+ var key=k==='join'?'join:'+i:'seen:'+PL.rd+':'+i,sk='mafia2-ps-'+PL.c.s,sent={};try{sent=JSON.parse(store.get(sk))||{}}catch(e){sent={}}
+ if(sent[key]||presSend.busy[key])return;presSend.busy[key]=1;
+ ntPost(presTopicOf(PL.c),{v:1,n:i,name:PL.name,rd:PL.rd,k:k,at:Date.now()}).then(function(){sent[key]=1;store.set(sk,JSON.stringify(sent));delete presSend.busy[key]},function(){delete presSend.busy[key]});
+}
+presSend.busy={};
 function savePL(){if(PL&&!PL.bad)store.set(PL.key,JSON.stringify({rd:PL.rd,name:PL.name}))}
 function vPlayer(){
  if(!PL||PL.bad)return top('leave','الرئيسية')+'<h2>الرابط ناقص</h2><p class="mut">اطلب رابط اللعبة من الحكم مرة ثانية، وانسخه كامل.</p>';
  var c=PL.c,head=top('leave','الرئيسية');
+ if(PL.ended)return head+sessBox(c,'')+'<div class="stage c"><h2>الحكم أنهى الجلسة</h2><p class="mut">شكراً على اللعب! إذا بدأ الحكم جلسة جديدة، افتح الرابط الجديد اللي يرسله.</p></div><div class="flip"><div class="in">'+back()+'</div></div>';
  if(!PL.name){
   if(PL.ask!=null)return head+'<h2>أنت '+esc(c.n[PL.ask])+'؟</h2><p class="mut">تأكد إنه اسمك، لأن الكرت سري.</p><div class="stack"><button class="btn p w" data-act="meok">إيه، هذا أنا</button><button class="btn w" data-act="meno">لا، رجوع</button></div>';
   return head+sessBox(c,'تأكد إنه نفس الرقم اللي قاله الحكم.')+'<h2>وش اسمك؟</h2><p class="mut">اضغط على اسمك ويطلع لك كرتك.</p><div class="pick">'+c.n.map(function(n,i){return '<button data-act="me" data-i="'+i+'">'+esc(n)+'</button>'}).join('')+'</div>';
@@ -556,9 +640,12 @@ function vPlayer(){
  var i=c.n.indexOf(PL.name),r=rolesFor(c,PL.rd)[i];
  return head+'<p class="c" style="margin:0"><span class="chip word">جلسة '+sessNo(c)+' · الجولة '+PL.rd+' · رمزها: '+word(c,PL.rd)+'</span></p>'+
  cardView(r,'كرت '+esc(PL.name),!!(c.f&1),matesFor(c,PL.rd,i),'')+
- '<div class="rbox"><b>الحكم بدأ جولة جديدة؟</b><p class="mut">اضغط الزر وتأكد إن الرمز نفس اللي قاله الحكم.</p>'+
+ (LV.got&&LV.conn!=='off'?
+ '<div class="rbox"><p class="conn ok" style="margin:0 0 6px"><span class="dot ok"></span>متصل بالحكم</p><p class="mut">كرتك يتغير لحاله لما يوزّع الحكم جولة جديدة، ويطلع لك تنبيه.</p><p class="c" style="margin-bottom:0"><button class="link" data-act="notme">مو أنا؟ غيّر الاسم</button></p></div>':
+ '<div class="rbox"><p class="conn'+(LV.conn==='off'?' fail':'')+'" style="margin:0 0 8px"><span class="dot'+(LV.conn==='off'?' fail':'')+'"></span>'+(LV.conn==='off'?'ما قدرت أتصل بالحكم. لما يقول «جولة جديدة» اضغط الزر بنفسك.':'جاري الاتصال بالحكم…')+'</p>'+
+ '<b>الحكم بدأ جولة جديدة؟</b><p class="mut">اضغط الزر وتأكد إن الرمز نفس اللي قاله الحكم.</p>'+
  '<button class="btn p w" data-act="rnext">جولة جديدة (الجولة '+(PL.rd+1)+')</button>'+
- '<p class="c" style="margin-bottom:0">'+(PL.rd>1?'<button class="link" data-act="rprev">رجّعني للجولة '+(PL.rd-1)+'</button> · ':'')+'<button class="link" data-act="notme">مو أنا؟ غيّر الاسم</button></p></div>';
+ '<p class="c" style="margin-bottom:0">'+(PL.rd>1?'<button class="link" data-act="rprev">رجّعني للجولة '+(PL.rd-1)+'</button> · ':'')+'<button class="link" data-act="notme">مو أنا؟ غيّر الاسم</button></p></div>');
 }
 
 /* ===== render + routing ===== */
@@ -568,42 +655,50 @@ function render(){
  else if(view==='phelp')html=vPHelp();
  else if(view==='setup')html=vSetup();
  else if(view==='deal')html=H.cfg?vDeal():vHome();
- else if(view==='peek')html=H.cfg?vPeek():vHome();
- else if(view==='game')html=(H.cfg&&H.phase&&H.phase!=='deal')?vGame():vHome();
+ else if(view==='peek')html=H.cfg?(H.ended?vEnded():vPeek()):vHome();
+ else if(view==='game')html=(H.cfg&&H.ended)?vEnded():(H.cfg&&H.phase&&H.phase!=='deal')?vGame():vHome();
  else html=vHome();
  if(html!==undefined)app.innerHTML=html;
  if(view==='game'&&H.phase==='day')tPaint();
+ if(view==='game')paintConn();
 }
 function go(v){view=v;endArm=false;if(v!=='peek')flipped=false;render();try{window.scrollTo(0,0)}catch(e){}if(v==='game'||v==='deal')keepAwake()}
 function route(){
  if(readHash().g){loadPlayer();view='player'}
- else if(view==='player')view='home';
+ else if(view==='player'){view='home';playerDisconnect()}
  render();
 }
 window.addEventListener('hashchange',function(){flipped=false;route();try{window.scrollTo(0,0)}catch(e){}});
-document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&flipped&&(view==='player'||view==='peek'))setFlip(false);if(document.visibilityState==='visible'&&(view==='game'||view==='deal'))keepAwake()});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&flipped&&(view==='player'||view==='peek'))setFlip(false);if(document.visibilityState==='visible'&&(view==='game'||view==='deal'))keepAwake();
+ if(document.visibilityState==='visible'&&view==='player'&&PL&&!PL.bad){if(!LV.es||LV.es.readyState===2)playerConnect(true);else ntLatest(LV.topic).then(function(o){if(o)applyLive(o,false)},function(){})}
+ if(document.visibilityState==='visible'&&H.cfg&&view!=='player'){ensurePres();if(H.sent!==curKey())pubState()}});
 
 /* ===== events ===== */
 document.addEventListener('click',function(e){
  var b=e.target.closest?e.target.closest('[data-act]'):null;if(!b||b.disabled)return;
  var a=b.getAttribute('data-act'),i=parseInt(b.getAttribute('data-i'),10);
  if(a!=='end')endArm=false;
+ if(a!=='endsess')sessArm=false;
  switch(a){
   case 'home':go('home');break;
   case 'leave':try{history.replaceState(null,'',baseUrl())}catch(x){location.hash=''}PL=null;go('home');break;
   case 'phelp':go('phelp');break;
   case 'setup':go('setup');break;
-  case 'resume':go(H.phase==='deal'?'deal':'game');break;
-  case 'flip':setFlip(!flipped);break;
+  case 'resume':ensurePres();go(H.phase==='deal'?'deal':'game');break;
+  case 'flip':setFlip(!flipped);if(flipped&&view==='player')presSend('seen');break;
   case 'add':if(H.names.length<20){H.names.push('');save();render();var ins=app.querySelectorAll('[data-name]');if(ins.length)ins[ins.length-1].focus()}else toast('الحد الأعلى 20 لاعب');break;
   case 'rm':if(H.names.length>1){H.names.splice(i,1);save();render()}break;
   case 'm-':if(H.mafia>1){H.mafia--;save();render()}break;
   case 'm+':if(H.mafia<4){H.mafia++;save();render()}else toast('الحد الأعلى 4 مافيا');break;
   case 'go':{var pr=problem();if(pr){document.getElementById('se').innerHTML=pr;return}
-   var c={s:0,n:cleanNames(),m:H.mafia,f:flags()},rd=1;
-   var hadCfg=!!H.cfg;if(H.cfg&&sameCfg(H.cfg,c)){c.s=H.cfg.s;rd=(H.rd||1)+1}else c.s=newSeed();
-   H.cfg=c;dealRound(rd);save();go('deal');if(rd>1)toast('نفس الرابط، والأدوار انوزّعت من جديد');else if(hadCfg)toast('صار فيه رابط جديد، أرسله للقروب');break}
-  case 'newround':dealRound((H.rd||1)+1);save();go('deal');toast('انوزّعت أدوار جديدة');break;
+   var c={s:0,n:cleanNames(),m:H.mafia,f:flags()},rd=1,old=H.cfg,hadCfg=!!old;
+   if(old&&!H.ended&&sameCfg(old,c)){c.s=old.s;rd=(H.rd||1)+1}
+   else{c.s=newSeed();if(old&&!H.ended)queuePost(topicOf(old),{v:1,st:'end',rd:H.rd,at:Date.now()})}
+   H.cfg=c;H.ended=false;H.sent='';dealRound(rd);save();pubState();ensurePres();go('deal');
+   if(rd>1)toast('نفس الجلسة، والأدوار انوزّعت من جديد');else if(hadCfg)toast('جلسة جديدة برقم '+sessNo(c)+'، أرسل رابطها للقروب');break}
+  case 'newround':dealRound((H.rd||1)+1);save();pubState();go('deal');toast('انوزّعت أدوار جديدة، وراحت لجوالاتهم');break;
+  case 'endsess':if(!sessArm){sessArm=true;render()}else{sessArm=false;tStop();H.ended=true;save();pubState();closePres();go('deal');toast('انتهت الجلسة')}break;
+  case 'reopen':if(H.cfg){H.ended=false;save();pubState();ensurePres();go(H.phase&&H.phase!=='deal'?'game':'deal');toast('رجعت الجلسة')}break;
   case 'nshare':try{navigator.share({title:'لعبة المافيا',text:'افتح الرابط واضغط على اسمك عشان تشوف كرتك',url:gameLink(H.cfg,H.rd)}).catch(function(){})}catch(x){copyText(gameLink(H.cfg,H.rd))}break;
   case 'copylink':copyText(gameLink(H.cfg,H.rd));break;
   case 'peek':peekFrom=view;peekIdx=i;flipped=false;go('peek');break;
@@ -630,7 +725,7 @@ document.addEventListener('click',function(e){
   case 'roster':rosterOpen=!rosterOpen;render();break;
   case 'end':if(!endArm){endArm=true;render()}else{endArm=false;H.phase='over';H.winner=null;H.log.push('الحكم أنهى الجولة.');save();render()}break;
   case 'me':if(PL)PL.ask=i;render();break;
-  case 'meok':if(PL&&PL.ask!=null){PL.name=PL.c.n[PL.ask];PL.ask=null;flipped=false;savePL()}render();try{window.scrollTo(0,0)}catch(x){}break;
+  case 'meok':if(PL&&PL.ask!=null){PL.name=PL.c.n[PL.ask];PL.ask=null;flipped=false;savePL();presSend('join')}render();try{window.scrollTo(0,0)}catch(x){}break;
   case 'meno':if(PL)PL.ask=null;render();break;
   case 'notme':if(PL){PL.name=null;PL.ask=null;flipped=false;savePL()}render();break;
   case 'rnext':if(PL&&PL.rd<99){PL.rd++;flipped=false;savePL();render();try{window.scrollTo(0,0)}catch(x){}toast('جلسة '+sessNo(PL.c)+' · الجولة '+PL.rd+' · رمزها: '+word(PL.c,PL.rd))}break;
@@ -651,7 +746,8 @@ document.addEventListener('change',function(e){
 document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='Enter'&&t.getAttribute&&t.getAttribute('data-name')!=null){e.preventDefault();var ins=app.querySelectorAll('[data-name]'),k=parseInt(t.getAttribute('data-name'),10);if(k<ins.length-1)ins[k+1].focus();else t.blur()}});
 
 route();
-window.__mafia={sessNo:sessNo,rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
+if(H.cfg&&view!=='player'){if(!H.ended)ensurePres();if(H.sent!==curKey()||Date.now()-(H.sentAt||0)>6*3600000)pubState()}
+window.__mafia={topicOf:topicOf,LV:function(){return LV},PRES:function(){return PRES},sessNo:sessNo,rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
 })();
 </script>
 </body>
