@@ -14,6 +14,7 @@
 <style>
 :root{--bg:#140d10;--bg2:#1f151a;--bg3:#0d080a;--line:#3b2a31;--ink:#f4ede4;--mut:#b9a79f;--red:#d3263a;--red2:#8f1424;--town:#86b8ea;--townD:#2c5e8a;--jest:#7a3fa0;--card:#f7f4ee;--cink:#1b1214;color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:#140d10 radial-gradient(120% 420px at 50% -60px,#45172a 0%,rgba(20,13,16,0) 70%) no-repeat;color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow-x:hidden;min-height:100vh}
 .wrap{max-width:560px;margin:0 auto;padding:14px 16px 64px}
@@ -47,6 +48,16 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--red);flex:none;ma
 .dot.ok{background:#3ccf6e;box-shadow:0 0 0 3px rgba(60,207,110,.2)}.dot.fail{background:#e0a33c}
 .pst{font-size:13px;font-weight:600;color:var(--mut);margin-right:8px;white-space:nowrap}.pst.ok{color:#8fe3a5}
 .danger{color:#ff8a97}
+input[type=radio]{width:26px;height:26px;accent-color:var(--red);flex:none;margin:0}
+.stage.wake{border-color:var(--red);box-shadow:0 0 0 3px rgba(211,38,58,.25)}
+.sleepy{min-height:62vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#050306;border-radius:20px;color:#5d5262;padding:24px}
+.sleepy h2{color:#7b6e80;font-size:28px}
+.mine{border-top:1px dashed var(--line);margin-top:16px;padding-top:14px}
+.big{font:700 26px/1.3 "Reem Kufi",sans-serif;margin:4px 0 10px}
+.cd{font:700 64px/1 "Reem Kufi",sans-serif;text-align:center;margin:10px 0;direction:ltr}
+.mini{max-width:180px;margin:6px auto 12px}.mini .card{position:relative;height:250px}
+.done{text-align:center;padding:20px 0}.done h2{font-size:40px}
+.tag{font-size:12px;font-weight:700;background:#f5d98a;color:#2a1a10;border-radius:99px;padding:1px 8px;margin-right:6px}
 .chip.mafia{background:var(--red)}.chip.jester{background:var(--jest)}.chip.word{background:#f5d98a;color:#2a1a10;font-size:15px}
 /* cards */
 .card{border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
@@ -266,7 +277,7 @@ function decCfg(g){
  try{var o=JSON.parse(b64d(g));
   if(!o||o.v!==1||typeof o.s!=='number'||!Array.isArray(o.n)||o.n.length<3||o.n.length>30)return null;
   for(var i=0;i<o.n.length;i++)if(typeof o.n[i]!=='string'||!o.n[i]||o.n[i].length>40)return null;
-  if(o.m!==Math.floor(o.m)||o.m<1||o.m*2>=o.n.length||o.f!==Math.floor(o.f)||o.f<0||o.f>63)return null;
+  if(o.m!==Math.floor(o.m)||o.m<1||o.m*2>=o.n.length||o.f!==Math.floor(o.f)||o.f<0||o.f>127)return null;
   if(o.m+specCount(o.f)>o.n.length)return null;
   return {s:o.s>>>0,n:o.n,m:o.m,f:o.f};
  }catch(e){return null}
@@ -288,12 +299,12 @@ function readHash(){var h=location.hash.replace(/^#/,''),o={};h.split('&').forEa
 /* ===== storage ===== */
 var store={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}},del:function(k){try{localStorage.removeItem(k)}catch(e){}}};
 var KEY='mafia2-host',LAST='mafia2-last';
-var DEF_OPTS={silence:true,doctor:true,detective:true,sniper:true,jester:false,surprise:false,reveal:true};
+var DEF_OPTS={silence:true,doctor:true,detective:true,sniper:true,jester:false,surprise:false,reveal:true,leader:false};
 function freshH(){return {names:['','','','','',''],mafia:1,opts:JSON.parse(JSON.stringify(DEF_OPTS)),cfg:null,rd:1,players:[],phase:'',night:1,step:0,N:{},sniperUsed:false,dawn:null,votes:{},expelled:null,winner:null,log:[],ended:false,sent:'',sentAt:0}}
 var H;try{H=JSON.parse(store.get(KEY))}catch(e){H=null}
 if(!H||!Array.isArray(H.names)||typeof H.opts!=='object')H=freshH();
 for(var dk in DEF_OPTS)if(typeof H.opts[dk]!=='boolean')H.opts[dk]=DEF_OPTS[dk];
-if(!H.N)H.N={};if(typeof H.ended!=='boolean')H.ended=false;if(typeof H.sent!=='string')H.sent='';if(!H.votes)H.votes={};if(!H.log)H.log=[];if(!Array.isArray(H.players))H.players=[];
+if(!H.N)H.N={};if(typeof H.ended!=='boolean')H.ended=false;if(typeof H.sent!=='string')H.sent='';if(typeof H.ldName!=='string')H.ldName='';if(!H.votes)H.votes={};if(!H.log)H.log=[];if(!Array.isArray(H.players))H.players=[];
 var hist=[];
 function save(){store.set(KEY,JSON.stringify(H))}
 function commit(fn){hist.push(JSON.stringify(H));if(hist.length>80)hist.shift();fn();save();render()}
@@ -353,21 +364,23 @@ var actx=null;
 function beep(){try{if(!actx)return;[0,0.35,0.7].forEach(function(d){var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=0.25;o.connect(g);g.connect(actx.destination);o.start(actx.currentTime+d);o.stop(actx.currentTime+d+0.2)})}catch(e){}}
 
 /* ===== setup ===== */
-function flags(){var o=H.opts;return (o.silence?1:0)|(o.doctor?2:0)|(o.detective?4:0)|(o.sniper?8:0)|(o.jester?16:0)|(o.surprise?32:0)}
+function flags(){var o=H.opts;return (o.silence?1:0)|(o.doctor?2:0)|(o.detective?4:0)|(o.sniper?8:0)|(o.jester?16:0)|(o.surprise?32:0)|(o.leader?64:0)}
+function lm(){return !!(H.cfg&&(H.cfg.f&64))}
 function cleanNames(){return H.names.map(function(s){return String(s).replace(/\s+/g,' ').trim()}).filter(function(s){return s})}
 function plan(){
  var n=cleanNames().length,sp=SP.filter(function(x){return flags()&x[0]}).map(function(x){return R[x[1]].n}),cit=n-H.mafia-sp.length,parts=[H.mafia+' مافيا'];
  if(H.opts.surprise&&sp.length)return {n:n,txt:n+' لاعبين: '+H.mafia+' مافيا، وأدوار مفاجأة من ('+sp.join('، ')+')، والباقي مواطنين'};
  parts=parts.concat(sp);if(cit>0)parts.push(cit+(cit===1?' مواطن':' مواطنين'));
- return {n:n,txt:n+' لاعبين: '+parts.join('، ')};
+ return {n:n,txt:n+' لاعبين: '+parts.join('، ')+(H.opts.leader&&H.ldName?'. '+H.ldName+' الليدر ويلعب معهم':'')};
 }
 function problem(){
  var names=cleanNames(),seen={},i,k;
- if(names.length<4)return 'لازم 4 لاعبين على الأقل (بدون الحكم).';
+ if(names.length<4)return H.opts.leader?'لازم 4 لاعبين على الأقل (وأنت منهم).':'لازم 4 لاعبين على الأقل (بدون الحكم).';
  if(names.length>20)return 'الحد الأعلى 20 لاعب.';
  for(i=0;i<names.length;i++){k=names[i].toLowerCase();if(seen[k])return 'الاسم «'+esc(names[i])+'» مكرر، غيّر واحد منهم.';seen[k]=1}
  if(H.mafia*2>=names.length)return 'المافيا كثير، لازم يكونون أقل من نص اللاعبين.';
  if(H.mafia+specCount(flags())>names.length)return 'الأدوار أكثر من عدد اللاعبين، شيل دور أو أضف لاعب.';
+ if(H.opts.leader&&names.indexOf(H.ldName)<0)return 'اختار اسمك تحت «أنت مين من اللاعبين؟».';
  return '';
 }
 function sameCfg(a,b){return a&&b&&a.m===b.m&&a.f===b.f&&a.n.length===b.n.length&&a.n.every(function(x,i){return x===b.n[i]})}
@@ -375,7 +388,8 @@ function dealRound(rd){
  var roles=rolesFor(H.cfg,rd);
  H.rd=rd;H.players=H.cfg.n.map(function(n,i){return {name:n,role:roles[i],alive:true}});
  H.phase='deal';H.night=1;H.step=0;H.N={};H.sniperUsed=false;H.dawn=null;H.votes={};H.expelled=null;H.winner=null;H.log=[];
- hist=[];showRoles=false;
+ H.k='';H.lpick=null;H.actSince=Date.now()-5000;H.ld=H.cfg.n.indexOf(H.ldName);
+ hist=[];showRoles=false;NP={};
 }
 
 /* ===== night logic ===== */
@@ -389,7 +403,7 @@ function resolveNight(){
  var u=uniq(tg),died=u.filter(function(i){return i!==N.doctor}),saved=u.length>died.length;
  died.forEach(function(i){P()[i].alive=false});
  var sl=(typeof N.silence==='number'&&P()[N.silence].alive)?N.silence:null;
- d.push('المافيا اختارت تذبح '+nm(N.mafia));
+ d.push(N.mafia!=null?'المافيا اختارت تذبح '+nm(N.mafia):'المافيا ما اختارت أحد');
  if(typeof N.silence==='number')d.push('وسكّتت '+nm(N.silence));
  if(N.doctor!=null)d.push('الدكتور حمى '+nm(N.doctor));
  if(N.detective!=null)d.push('المحقق سأل عن '+nm(N.detective)+' ('+(P()[N.detective].role===1?'مافيا':'مو مافيا')+')');
@@ -414,14 +428,15 @@ function tToggle(){
 /* ===== views: home ===== */
 /* ===== narrator: push session state + see who joined ===== */
 var NQ=[],nSending=false,nFail=0,nTimer=null,NET={pub:'idle'};
-function curKey(){return (H.ended?'end':'live')+':'+H.rd}
-function pubState(){if(!H.cfg)return;queuePost(topicOf(H.cfg),{v:1,st:H.ended?'end':'live',rd:H.rd,at:Date.now()})}
+function stateBody(){var b={v:1,st:H.ended?'end':'live',rd:H.rd};if(lm()&&!H.ended)b.g=gState();return b}
+function curKey(){return JSON.stringify(stateBody())}
+function pubState(){if(!H.cfg)return;var b=stateBody();b.at=Date.now();queuePost(topicOf(H.cfg),b)}
 function queuePost(topic,b){NQ=NQ.filter(function(x){return x.topic!==topic});NQ.push({topic:topic,b:b});NET.pub='sending';paintConn();flushQ()}
 function flushQ(){
  if(nSending||!NQ.length)return;var it=NQ[0];nSending=true;
  ntPost(it.topic,it.b).then(function(){
   nSending=false;nFail=0;var k=NQ.indexOf(it);if(k>=0)NQ.splice(k,1);
-  if(H.cfg&&it.topic===topicOf(H.cfg)){H.sent=it.b.st+':'+it.b.rd;H.sentAt=Date.now();save()}
+  if(H.cfg&&it.topic===topicOf(H.cfg)){var cp={};for(var kk in it.b)if(kk!=='at')cp[kk]=it.b[kk];H.sent=JSON.stringify(cp);H.sentAt=Date.now();save()}
   NET.pub=NQ.length?'sending':'ok';paintConn();flushQ();
  },function(){nSending=false;nFail++;NET.pub='fail';paintConn();clearTimeout(nTimer);nTimer=setTimeout(flushQ,Math.min(30000,3000*Math.pow(2,Math.min(nFail-1,4))))});
 }
@@ -473,9 +488,14 @@ function vPHelp(){
 /* ===== views: setup ===== */
 function vSetup(){
  var p=plan(),opts=[['silence','المافيا تسكّت','كل ليلة تختار واحد ما يتكلم طول النهار الجاي'],['doctor',R[2].n,R[2].short],['detective',R[3].n,R[3].short],['sniper',R[4].n,R[4].short],['jester',R[5].n,R[5].short],['surprise','أدوار مفاجأة','كل جولة البرنامج يختار عشوائي أي الأدوار المختارة تدخل، فمحد يدري وش الموجود'],['reveal','كشف دور اللي يطلع','الحكم يعلن دور اللي ينذبح أو ينطرد']];
- return top('home','الرئيسية')+'<h2>تجهيز اللعبة</h2><p class="mut">أنت الحكم وما تلعب. اكتب أسماء اللاعبين.</p>'+
+ return top('home','الرئيسية')+'<h2>تجهيز اللعبة</h2>'+
+ '<h3 style="margin-top:6px">طريقة الحكم</h3>'+
+ '<label class="opt"><span><b>حكم ما يلعب</b><small>واحد يدير اللعبة من جواله ويقرأ كل شي</small></span><input type="radio" name="mode" data-mode="0"'+(H.opts.leader?'':' checked')+'></label>'+
+ '<label class="opt"><span><b>الليدر يلعب معنا (حكم آلي)</b><small>أنت تلعب وتنادي وأنت مغمّض، وكل واحد يختار من جواله لما يجي دوره</small></span><input type="radio" name="mode" data-mode="1"'+(H.opts.leader?' checked':'')+'></label>'+
+ '<h3>اللاعبين</h3><p class="mut">'+(H.opts.leader?'اكتب أسماء الكل، وأنت منهم.':'أنت الحكم وما تلعب. اكتب أسماء اللاعبين.')+'</p>'+
  '<div class="names">'+H.names.map(function(n,i){return '<div class="n"><input type="text" maxlength="20" data-name="'+i+'" value="'+esc(n)+'" placeholder="لاعب '+(i+1)+'" aria-label="اسم اللاعب '+(i+1)+'"><button data-act="rm" data-i="'+i+'" aria-label="احذف">×</button></div>'}).join('')+'</div>'+
  '<p><button class="btn w" data-act="add">+ أضف لاعب</button></p>'+
+ (H.opts.leader?'<div style="margin-top:14px"><b>أنت مين من اللاعبين؟</b><div class="pick" id="ldpick" style="margin-top:6px">'+ldPickHtml()+'</div></div>':'')+
  '<h3>الأدوار</h3>'+
  '<div class="opt"><span><b>عدد المافيا</b></span><span class="stepper"><button data-act="m-" aria-label="أقل">−</button><b>'+H.mafia+'</b><button data-act="m+" aria-label="أكثر">+</button></span></div>'+
  opts.map(function(o){return '<label class="opt"><span><b>'+o[1]+'</b><small>'+o[2]+'</small></span><input type="checkbox" data-opt="'+o[0]+'"'+(H.opts[o[0]]?' checked':'')+'></label>'}).join('')+
@@ -483,10 +503,11 @@ function vSetup(){
  '<button class="btn p w" data-act="go">وزّع الأدوار</button>';
 }
 
+function ldPickHtml(){var n=cleanNames();if(!n.length)return '<p class="mut">اكتب الأسماء فوق أول.</p>';return n.map(function(x){return '<button data-act="ldset" data-n="'+esc(x)+'" class="'+(x===H.ldName?'sel':'')+'">'+esc(x)+'</button>'}).join('')}
 /* ===== views: deal / share ===== */
 function plist(withRoles,game){
  var s=(game&&H.dawn&&(H.phase==='dawn'||H.phase==='day'||H.phase==='vote'))?H.dawn.silenced:null;
- return '<div class="plist">'+P().map(function(p,i){return '<div class="r'+(p.alive?'':' dead')+'"><span><span class="nm">'+esc(p.name)+'</span>'+(game?'':presTag(i))+(withRoles?' '+chip(p.role)+' <span class="mut">'+R[p.role].n+(p.alive?(i===s?' · مسكّت':''):' · طلع')+'</span>':'')+'</span><button class="sm" data-act="peek" data-i="'+i+'">كرته</button></div>'}).join('')+'</div>';
+ return '<div class="plist">'+P().map(function(p,i){return '<div class="r'+(p.alive?'':' dead')+'"><span><span class="nm">'+esc(p.name)+'</span>'+(lm()&&i===H.ld?'<span class="tag">أنت</span>':(game?'':presTag(i)))+(withRoles?' '+chip(p.role)+' <span class="mut">'+R[p.role].n+(p.alive?(i===s?' · مسكّت':''):' · طلع')+'</span>':'')+'</span><button class="sm" data-act="peek" data-i="'+i+'">كرته</button></div>'}).join('')+'</div>';
 }
 function vDeal(){
  if(H.ended)return vEnded();
@@ -500,16 +521,17 @@ function vDeal(){
  '<div class="row">'+(hasShare?'<button class="p" data-act="nshare">مشاركة الرابط</button>':'')+
  '<a class="btn'+(hasShare?'':' p')+'" href="https://wa.me/?text='+encodeURIComponent(shareMsg(H.rd))+'" target="_blank" rel="noopener">واتساب</a>'+
  '<button data-act="copylink">نسخ الرابط</button></div></div>'+
- '<label class="opt"><span><b>اعرض الأدوار</b><small>لك أنت بس، خبّها قبل توري أحد جوالك</small></span><input type="checkbox" data-tog="roles"'+(showRoles?' checked':'')+'></label>'+
+ (lm()?'<div class="note" style="margin-top:12px">أنت الليدر وتلعب معهم: لا تفتح الرابط، كرتك هنا. <button class="link" data-act="peek" data-i="'+H.ld+'">شوف كرتك</button></div>':
+ '<label class="opt"><span><b>اعرض الأدوار</b><small>لك أنت بس، خبّها قبل توري أحد جوالك</small></span><input type="checkbox" data-tog="roles"'+(showRoles?' checked':'')+'></label>')+
  '<p class="mut" style="margin-top:12px">قدّام كل اسم يطلع لك إذا دخل الجلسة وشاف كرته. وأحد ما قدر يفتح الرابط؟ اضغط «كرته» وعطه جوالك.</p>'+
- plist(showRoles,false)+
- '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="start">ابدأ الليلة الأولى</button>'+
+ plist(lm()?false:showRoles,false)+
+ '<div class="stack" style="margin-top:16px"><button class="btn p w" data-act="start">'+(lm()?'ابدأ الليل (الحكم الآلي)':'ابدأ الليلة الأولى')+'</button>'+
  '<button class="btn w" data-act="newround">وزّع أدوار جديدة (جولة '+(H.rd+1)+')</button>'+
  '<button class="btn w" data-act="setup">تعديل اللاعبين أو الأدوار</button></div>'+endSessBtn();
 }
 function vPeek(){
  var p=P()[peekIdx];if(!p){view=peekFrom;return render()}
- return top('unpeek','رجوع')+'<p class="mut c">عطه الجوال وخلّه يقلب الكرت بنفسه.</p>'+
+ return top('unpeek','رجوع')+'<p class="mut c">'+(lm()&&peekIdx===H.ld?'كرتك أنت. اقلبه وأنت متأكد محد يشوف.':'عطه الجوال وخلّه يقلب الكرت بنفسه.')+'</p>'+
  cardView(p.role,'كرت '+esc(p.name),!!(H.cfg.f&1),matesFor(H.cfg,H.rd,peekIdx),'<p style="margin-top:16px"><button class="btn w" data-act="unpeek">خلّصت — رجّع الجوال للحكم</button></p>');
 }
 
@@ -618,6 +640,8 @@ function applyLive(o,initial){
  else if(d.st==='live'){
   if(PL.ended){PL.ended=false;changed=true}
   if(d.rd>=1&&d.rd<=99&&d.rd!==PL.rd){PL.rd=d.rd;flipped=false;savePL();changed=true;if(!initial&&PL.name){toast('جولة جديدة! اقلب كرتك');buzz()}}
+  var gs=(d.g&&typeof d.g==='object')?JSON.stringify(d.g):'';
+  if(gs!==(PL.gs||'')){var oldPh=PL.g&&PL.g.ph;PL.gs=gs;PL.g=gs?d.g:null;changed=true;if(PL.g&&PL.g.ph!==oldPh&&PL.g.ph!=='night')flipped=false}
  }
  if((changed||!wasGot)&&view==='player'){render();if(changed&&!initial){try{window.scrollTo(0,0)}catch(e){}}}
 }
@@ -638,6 +662,7 @@ function vPlayer(){
   return head+sessBox(c,'تأكد إنه نفس الرقم اللي قاله الحكم.')+'<h2>وش اسمك؟</h2><p class="mut">اضغط على اسمك ويطلع لك كرتك.</p><div class="pick">'+c.n.map(function(n,i){return '<button data-act="me" data-i="'+i+'">'+esc(n)+'</button>'}).join('')+'</div>';
  }
  var i=c.n.indexOf(PL.name),r=rolesFor(c,PL.rd)[i];
+ if((c.f&64)&&PL.g&&PL.g.ph&&PL.g.ph!=='deal')return vPlayerLM(c,i,r,head);
  return head+'<p class="c" style="margin:0"><span class="chip word">جلسة '+sessNo(c)+' · الجولة '+PL.rd+' · رمزها: '+word(c,PL.rd)+'</span></p>'+
  cardView(r,'كرت '+esc(PL.name),!!(c.f&1),matesFor(c,PL.rd,i),'')+
  (LV.got&&LV.conn!=='off'?
@@ -648,6 +673,186 @@ function vPlayer(){
  '<p class="c" style="margin-bottom:0">'+(PL.rd>1?'<button class="link" data-act="rprev">رجّعني للجولة '+(PL.rd-1)+'</button> · ':'')+'<button class="link" data-act="notme">مو أنا؟ غيّر الاسم</button></p></div>');
 }
 
+/* ===== leader mode (the leader plays; phones do the night) ===== */
+var SLEEP_MS=window.MAFIA_SLEEP||6000,FAKE_MS=window.MAFIA_FAKE||[7000,9000],SKIP_MS=window.MAFIA_SKIP||60000;
+var LT=null,NP={},ACT={es:null,topic:'',seen:{}};
+var STEP_ROLE={mafia:1,doctor:2,detective:3,sniper:4};
+var WAKE={mafia:'المافيا ترفع راسها وتختار مين تذبح',doctor:'الدكتور يرفع راسه ويختار مين يحمي',detective:'المحقق يرفع راسه ويختار مين يتحقق منه',sniper:'القناص يرفع راسه، يطلق أو يخلّيها'};
+var SLEEPW={mafia:'المافيا تنام',doctor:'الدكتور ينام',detective:'المحقق ينام',sniper:'القناص ينام'};
+var CALL={mafia:'ارفع راسك يا مافيا',doctor:'ارفع راسك يا دكتور',detective:'ارفع راسك يا محقق',sniper:'ارفع راسك يا قناص'};
+function actTopicOf(c){return topicOf(c)+'_a'}
+function lsteps(){var f=H.cfg.f,s=['sleep','mafia'];if(f&2)s.push('doctor');if(f&4)s.push('detective');if(f&8)s.push('sniper');return s}
+function gState(){
+ if(!H.phase||H.phase==='deal')return {ph:'deal'};
+ var g={ph:H.phase==='lvote'?'day':H.phase,n:H.night,al:P().map(function(p){return p.alive?1:0}),rv:H.opts.reveal?1:0,su:H.sniperUsed?1:0};
+ if(H.phase==='night'){g.sp=lsteps()[H.step];g.k=H.k}
+ if(H.dawn&&H.phase!=='night')g.dw={d:H.dawn.died,s:H.dawn.silenced==null?-1:H.dawn.silenced,v:H.dawn.saved?1:0};
+ if(H.phase==='expel'||H.phase==='over')g.ex=(H.expelled==null)?-1:H.expelled;
+ if(H.phase==='over')g.w=H.winner||'';
+ return g;
+}
+function unlockAudio(){try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}try{var AC=window.AudioContext||window.webkitAudioContext;if(!actx&&AC)actx=new AC();if(actx&&actx.state==='suspended')actx.resume()}catch(e){}}
+function tone(seq){try{if(!actx)return;var t0=actx.currentTime;seq.forEach(function(q){var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=q[1];g.gain.setValueAtTime(0.0001,t0+q[0]);g.gain.exponentialRampToValueAtTime(0.4,t0+q[0]+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+q[0]+q[2]);o.connect(g);g.connect(actx.destination);o.start(t0+q[0]);o.stop(t0+q[0]+q[2]+0.05)})}catch(e){}}
+function beep1(){tone([[0,880,0.4]]);try{if(navigator.vibrate)navigator.vibrate(250)}catch(e){}}
+function beep2(){tone([[0,660,0.35],[0.45,990,0.5]]);try{if(navigator.vibrate)navigator.vibrate([250,150,250])}catch(e){}}
+function actorAlive(sp){var r=STEP_ROLE[sp];if(!r)return false;if(sp==='sniper'&&H.sniperUsed)return false;for(var i=0;i<P().length;i++)if(P()[i].role===r&&P()[i].alive)return true;return false}
+function lStartStep(){
+ var sp=lsteps()[H.step];H.k=H.rd+'.'+H.night+'.'+H.step+'.'+(Date.now()%100000);H.stepAt=Date.now();H.sleepEnd=0;H.fakeEnd=0;
+ if(sp==='sleep')H.sleepEnd=Date.now()+SLEEP_MS;
+ else if(!actorAlive(sp))H.fakeEnd=Date.now()+FAKE_MS[0]+Math.floor(Math.random()*FAKE_MS[1]);
+ NP={};lArm();
+}
+function lArm(){clearTimeout(LT);if(!lm()||H.ended||H.phase!=='night')return;var sp=lsteps()[H.step],k=H.k,end=sp==='sleep'?H.sleepEnd:H.fakeEnd;if(!end)return;LT=setTimeout(function(){if(H.phase==='night'&&H.k===k)lAdvance()},Math.max(0,end-Date.now()))}
+function lAdvance(){clearTimeout(LT);if(H.step<lsteps().length-1){H.step++;lStartStep();beep1()}else{resolveNight();H.k='';beep2()}save();pubState();render();try{window.scrollTo(0,0)}catch(e){}}
+function lStartNight(){H.phase='night';H.step=0;H.N={};H.dawn=null;H.expelled=null;H.lpick=null;H.votes={};unlockAudio();lStartStep();save();pubState();ensureAct()}
+function hostAct(a){
+ if(!lm()||H.ended||H.phase!=='night'||!a)return;var sp=lsteps()[H.step];if(a.k!==H.k||a.sp!==sp)return;
+ var from=P()[a.from];if(!from||!from.alive||from.role!==STEP_ROLE[sp])return;if(sp==='sniper'&&H.sniperUsed)return;
+ function ok(t){return typeof t==='number'&&P()[t]&&P()[t].alive}
+ if(sp==='mafia'){if(!ok(a.t)||P()[a.t].role===1)return;H.N.mafia=a.t;if(H.cfg.f&1)H.N.silence=(ok(a.s)&&P()[a.s].role!==1)?a.s:'none'}
+ else if(sp==='doctor'){if(!ok(a.t))return;H.N.doctor=a.t}
+ else if(sp==='detective'){if(!ok(a.t)||a.t===a.from)return;H.N.detective=a.t}
+ else if(sp==='sniper'){H.N.sniper=(ok(a.t)&&a.t!==a.from)?a.t:'none'}
+ lAdvance();
+}
+function ensureAct(){
+ if(!lm()||H.ended){closeAct();return}var t=actTopicOf(H.cfg);if(ACT.es&&ACT.topic===t&&ACT.es.readyState!==2)return;
+ closeAct();ACT.topic=t;
+ ACT.es=ntSub(t,String(Math.floor((H.actSince||Date.now())/1000)),function(o){if(ACT.seen[o.id])return;ACT.seen[o.id]=1;hostAct(liveBody(o))},function(){},function(es){if(es&&es.readyState===2&&ACT.es===es){ACT.es=null;setTimeout(ensureAct,5000)}});
+}
+function closeAct(){if(ACT.es){try{ACT.es.close()}catch(e){}}ACT.es=null;ACT.topic=''}
+function myTurn(g,i,r){return g&&g.ph==='night'&&g.al&&g.al[i]===1&&((g.sp==='mafia'&&r===1)||(g.sp==='doctor'&&r===2)||(g.sp==='detective'&&r===3)||(g.sp==='sniper'&&r===4&&!g.su))}
+
+/* night prompt, shared by players and the leader's own phone */
+function nightPrompt(x){
+ if(NP.k!==x.k)NP={k:x.k,sp:x.sp,me:x.me,host:x.host,stage:'a',t:null,s:null,sent:''};
+ var roles=x.roles,names=x.names,al=[],j;for(j=0;j<names.length;j++)if(x.al[j]===1)al.push(j);
+ var head='<div class="lbl"><span>'+(x.host?'دورك أنت':'دورك')+'</span></div><p class="big">'+CALL[x.sp]+'</p>';
+ if(NP.sent==='ok')return '<div class="done"><h2>✓ تم</h2><p class="mut">نزّل راسك.</p></div>';
+ if(NP.sent==='sending')return '<div class="done"><h2>…</h2><p class="mut">جاري الإرسال، لا تسكّر الصفحة.</p></div>';
+ if(NP.sent==='fail')return head+'<div class="note">ما وصل اختيارك. تأكد من النت واضغط مرة ثانية.</div><button class="btn p w" data-act="npretry">أرسل مرة ثانية</button>';
+ function list(ids,cur,cls){return '<div class="pick '+(cls||'')+'">'+ids.map(function(q){return '<button data-act="npick" data-i="'+q+'" class="'+(cur===q?'sel':'')+'">'+esc(names[q])+(q===x.me?' (أنت)':'')+'</button>'}).join('')+'</div>'}
+ var notMafia=al.filter(function(q){return roles[q]!==1});
+ if(x.sp==='mafia'){
+  var mates=al.filter(function(q){return roles[q]===1&&q!==x.me}).map(function(q){return esc(names[q])});
+  var mt=mates.length?'<p class="mut">زملاؤك: '+mates.join('، ')+'. اتفقوا بالإشارة، وواحد منكم يختار.</p>':'';
+  if(NP.stage==='a')return head+mt+'<p>اختار مين تذبح:</p>'+list(notMafia,NP.t)+'<button class="btn p w" data-act="npok"'+(NP.t==null?' disabled':'')+'>تأكيد الذبح</button>';
+  return head+'<p class="mut">بتذبحون: <b>'+esc(names[NP.t])+'</b> · <button class="link" data-act="npback">غيّر</button></p><p>والحين اختار مين تسكّت بكرة:</p>'+list(notMafia,NP.s)+
+   '<button class="btn w'+(NP.s===-1?' p':'')+'" data-act="npnone" style="margin-bottom:10px">ما نسكّت أحد</button><button class="btn p w" data-act="npok"'+(NP.s==null?' disabled':'')+'>تأكيد</button>';
+ }
+ if(x.sp==='doctor')return head+'<p>اختار مين تحمي الليلة:</p>'+list(al,NP.t,'blue')+'<button class="btn p w" data-act="npok"'+(NP.t==null?' disabled':'')+'>تأكيد الحماية</button>';
+ if(x.sp==='detective'){
+  if(NP.stage==='a')return head+'<p>اختار مين تتحقق منه:</p>'+list(al.filter(function(q){return q!==x.me}),NP.t,'blue')+'<button class="btn p w" data-act="npok"'+(NP.t==null?' disabled':'')+'>تحقّق</button>';
+  var m=roles[NP.t]===1;
+  return head+'<p class="c">'+esc(names[NP.t])+'…</p><div class="res '+(m?'y':'n')+'">'+(m?'مافيا 👍':'مو مافيا 👎')+'</div><button class="btn p w" data-act="npok">تم، بنام</button>';
+ }
+ if(x.sp==='sniper')return head+'<p>تبي تطلق على أحد؟ معك طلقة وحدة باللعبة كلها.</p>'+list(al.filter(function(q){return q!==x.me}),NP.t)+
+  '<button class="btn w'+(NP.t===-1?' p':'')+'" data-act="npnone" style="margin-bottom:10px">ما أطلق الليلة</button><button class="btn p w" data-act="npok"'+(NP.t==null?' disabled':'')+'>تأكيد</button>';
+ return '';
+}
+function npSubmit(){
+ var o={v:1,k:NP.k,sp:NP.sp,from:NP.me,t:NP.t,s:(NP.s==null?-1:NP.s),at:Date.now()};
+ if(NP.host){NP.sent='ok';hostAct(o);render();return}
+ if(!PL||PL.bad)return;NP.sent='sending';render();var tries=0,k=NP.k;
+ (function send(){ntPost(actTopicOf(PL.c),o).then(function(){if(NP.k===k){NP.sent='ok';render()}},function(){if(NP.k!==k)return;if(++tries<3)setTimeout(send,1500);else{NP.sent='fail';render()}})})();
+}
+function npOk(){
+ if(NP.sp==='mafia'&&NP.stage==='a'){if(NP.t==null)return;var silOn=NP.host?(H.cfg&&(H.cfg.f&1)):(PL&&PL.c&&(PL.c.f&1));if(silOn){NP.stage='b';render();return}return npSubmit()}
+ if(NP.sp==='detective'&&NP.stage==='a'){if(NP.t==null)return;NP.stage='r';render();return}
+ if(NP.sp==='mafia'&&NP.s==null)return;
+ if(NP.t==null)return;npSubmit();
+}
+
+/* shared announcements */
+function dawnHtml(g,names,roles){
+ var d=g.dw||{d:[],s:-1,v:0},s;
+ if(d.d.length)s=d.d.map(function(j){return 'للأسف لقينا '+esc(names[j])+' مذبوح.'+(g.rv?' وكان: <b>'+R[roles[j]].n+'</b>.':'')}).join('<br>');
+ else s=d.v?'المافيا حاولت تذبح أحد… بس الدكتور أنقذه! محد مات الليلة.':'محد مات الليلة.';
+ if(d.s>=0&&g.al[d.s]===1&&!g.w)s+='<br>و'+esc(names[d.s])+' مسكّت اليوم: ما يتكلم طول النهار.';
+ return '<p class="say">الصبح طلع… الكل يصحى!<br>'+s+'</p>';
+}
+function expelHtml(g,names,roles,showRole){
+ if(g.ex==null||g.ex<0)return '<p class="say">التصويت خلص… محد طلع اليوم.</p>';
+ var r=roles[g.ex];return '<p class="say">المدينة طردت '+esc(names[g.ex])+'.'+(showRole?(r===5?' وكان المهرّج… وفاز!':' وكان: <b>'+R[r].n+'</b>.'):'')+'</p>';
+}
+var WIN={town:['المدينة فازت!','طردوا كل المافيا.','citizen'],mafia:['المافيا فازت!','صار عدد المافيا يساوي الباقين.','mafia'],jester:['المهرّج فاز!','طردوه بالتصويت مثل ما يبي.','jester']};
+
+/* player phone in leader mode */
+function vPlayerLM(c,i,r,head){
+ var g=PL.g,roles=rolesFor(c,PL.rd),names=c.n,alive=g.al&&g.al[i]===1,top0='<p class="c" style="margin:0 0 6px"><span class="chip word">جلسة '+sessNo(c)+' · الجولة '+PL.rd+' · رمزها: '+word(c,PL.rd)+'</span></p>';
+ if(g.ph==='night'){
+  if(myTurn(g,i,r))return '<div class="stage night wake">'+nightPrompt({k:g.k,sp:g.sp,me:i,host:false,roles:roles,names:names,al:g.al})+'</div>';
+  if(!alive)return '<div class="sleepy"><h2>💀</h2><p>طلعت من اللعبة. تفرّج بهدوء.</p></div>';
+  return '<div class="sleepy"><h2>🌙 الليل</h2><p>نزّل راسك وغمّض.</p><p style="font-size:14px">لما يجي دورك يطلع لك هنا.</p></div>';
+ }
+ var me='';
+ if(!alive)me='<div class="note">💀 أنت طلعت من اللعبة. تقدر تتفرّج بس لا تتكلم.</div>';
+ else if(g.dw&&g.dw.s===i&&(g.ph==='dawn'||g.ph==='day'))me='<div class="note">🤐 أنت مسكّت اليوم: لا تتكلم طول النهار.</div>';
+ var card=cardView(r,'كرتك',!!(c.f&1),matesFor(c,PL.rd,i),'');
+ if(g.ph==='dawn'||g.ph==='day')return head+top0+'<div class="stage">'+dawnHtml(g,names,roles)+me+(g.ph==='day'?'<p class="mut">وقت النقاش. الليدر يحدد مين طلع بالتصويت.</p>':'')+'</div>'+card;
+ if(g.ph==='expel'){var ex=g.ex>=0?g.ex:-1;return head+top0+'<div class="stage">'+expelHtml(g,names,roles,!!g.rv)+(ex>=0&&g.rv?'<div class="mini">'+face(roles[ex])+'</div>':'')+me+'</div>'+card}
+ if(g.ph==='over'){var W=WIN[g.w]||['انتهت الجولة','','citizen'];
+  return head+top0+'<div class="stage win">'+sym(W[2])+'<h2 style="margin-top:12px">'+W[0]+'</h2><p class="mut">'+W[1]+'</p></div><h3>الأدوار</h3><div class="plist">'+names.map(function(n,j){return '<div class="r'+(g.al[j]?'':' dead')+'"><span><span class="nm">'+esc(n)+'</span> '+chip(roles[j])+' <span class="mut">'+R[roles[j]].n+'</span></span></div>'}).join('')+'</div><p class="mut c" style="margin-top:12px">انتظر الليدر يبدأ جولة جديدة.</p>';
+ }
+ return head+card;
+}
+
+/* leader's phone */
+function plistLM(){
+ var s=(H.dawn&&(H.phase==='dawn'||H.phase==='day'||H.phase==='lvote'))?H.dawn.silenced:null;
+ return '<div class="plist">'+P().map(function(p,i){return '<div class="r'+(p.alive?'':' dead')+'"><span><span class="nm">'+esc(p.name)+'</span>'+(i===H.ld?'<span class="tag">أنت</span>':'')+' <span class="mut">'+(p.alive?(i===s?'🤐 مسكّت':''):'💀 طلع')+'</span></span></div>'}).join('')+'</div>';
+}
+function vNightLM(){
+ var st=lsteps(),sp=st[H.step],prev=st[H.step-1],sil=!!(H.cfg.f&1),me=P()[H.ld],last=st[st.length-1];
+ if(sp==='sleep')return '<div class="stage night"><div class="lbl"><span>بداية الليل</span></div><p class="say">قل: الليل حلّ… الكل ينزّل راسه.</p><div class="cd" id="lcd">'+Math.max(0,Math.ceil((H.sleepEnd-Date.now())/1000))+'</div><p class="mut c">بعدها تسمع صفارة: نادِ المافيا.</p></div>';
+ var line=(prev&&prev!=='sleep'?SLEEPW[prev]+'… ':'')+WAKE[sp]+(sp==='mafia'&&sil?'، وبعدها مين تسكّت':'')+'.';
+ var who={mafia:'المافيا تختار…',doctor:'الدكتور يختار…',detective:'المحقق يختار…',sniper:'القناص يختار…'}[sp];
+ var mine=(me&&me.alive&&myTurn({ph:'night',sp:sp,al:P().map(function(p){return p.alive?1:0}),su:H.sniperUsed?1:0},H.ld,me.role))?'<div class="mine">'+nightPrompt({k:H.k,sp:sp,me:H.ld,host:true,roles:P().map(function(p){return p.role}),names:P().map(function(p){return p.name}),al:P().map(function(p){return p.alive?1:0})})+'</div>':'';
+ return '<div class="stage night"><div class="lbl"><span>الليلة '+H.night+'</span></div><p class="say">قل: '+line+'</p>'+
+  '<p class="conn"><span class="dot ok"></span>'+who+'</p>'+
+  '<p class="mut">لما تسمع صفارة، نادِ الدور اللي بعده. وبعد آخر دور تسمع صفارتين: قل «'+SLEEPW[last]+'… الكل يصحى».</p>'+
+  '<button class="btn w" id="lskip" data-act="lskip"'+(Date.now()-H.stepAt>SKIP_MS?'':' hidden')+'>طوّلوا؟ كمّل بدون اختيارهم</button>'+mine+'</div>';
+}
+function vDawnLM(){
+ var g=gState(),names=P().map(function(p){return p.name}),roles=P().map(function(p){return p.role});
+ return '<div class="stage">'+dawnHtml(g,names,roles).replace('<p class="say">','<p class="say">قل: ')+'<p class="mut">نفس الإعلان طلع على جوالاتهم.</p>'+
+ '<button class="btn p w" data-act="'+(H.winner?'over':'lday')+'">'+(H.winner?'شوف النتيجة':'ابدأ النقاش')+'</button></div>';
+}
+function vDayLM(){
+ return '<div class="stage"><div class="lbl"><span>وقت النقاش</span></div><p class="say">تناقشوا، وبعدها صوّتوا برفع اليد.</p>'+silNote()+
+ '<div class="timer" id="tm">'+fmt(tLeft)+'</div>'+
+ '<div class="row tsel">'+[1,2,3,5].map(function(m){return '<button data-act="tset" data-m="'+m+'"'+(tLen===m*60?' class="on"':'')+'>'+m+' د</button>'}).join('')+'</div>'+
+ '<div class="row" style="margin-top:6px;margin-bottom:14px"><button id="tgo" data-act="tgo">ابدأ الوقت</button><button data-act="treset">صفّر</button></div>'+
+ '<button class="btn p w" data-act="lvote">خلص التصويت؟ حدّد مين طلع</button></div>';
+}
+function vVoteLM(){
+ var al=aliveIdx();
+ return '<div class="stage"><div class="lbl"><span>نتيجة التصويت</span></div><p class="say">مين طلع بالتصويت؟</p>'+
+ '<div class="pick">'+al.map(function(i){return '<button data-act="lpick" data-i="'+i+'" class="'+(H.lpick===i?'sel':'')+'">'+nm(i)+(i===H.ld?' (أنت)':'')+'</button>'}).join('')+'</div>'+
+ '<button class="btn w'+(H.lpick===-1?' p':'')+'" data-act="lpicknone" style="margin-bottom:10px">محد طلع اليوم</button>'+
+ '<button class="btn p w" data-act="lexpel"'+(H.lpick==null?' disabled':'')+'>تأكيد</button>'+
+ '<p class="c"><button class="link" data-act="lday">رجوع للنقاش</button></p></div>';
+}
+function vExpelLM(){
+ var x=H.expelled,g=gState(),names=P().map(function(p){return p.name}),roles=P().map(function(p){return p.role});
+ var body=x>=0?'<div class="mini">'+face(roles[x])+'</div>'+expelHtml(g,names,roles,true).replace('<p class="say">','<p class="say">قل: ')+(H.opts.reveal?'':'<p class="mut">كشف الدور مقفل، فالدور ما طلع على جوالاتهم. أنت تقرر تعلنه أو لا.</p>'):expelHtml(g,names,roles,false);
+ return '<div class="stage">'+body+'<button class="btn p w" data-act="'+(H.winner?'over':'lnight')+'">'+(H.winner?'شوف النتيجة':'ابدأ الليلة '+(H.night+1))+'</button></div>';
+}
+function vGameLM(){
+ if(H.phase==='over')return vOver();
+ var t=H.phase==='night'?'الليلة '+H.night:H.phase==='dawn'?'صباح اليوم '+H.night:'النهار '+H.night;
+ var body={night:vNightLM,dawn:vDawnLM,day:vDayLM,lvote:vVoteLM,expel:vExpelLM}[H.phase]();
+ return top('home','الرئيسية')+'<div class="bar"><div><div class="phase">'+t+'</div><div class="mut"><span class="dot" id="cdot"></span>جلسة '+sessNo(H.cfg)+' · الجولة '+H.rd+' · باقي '+aliveIdx().length+' من '+P().length+'</div></div>'+
+ '<div class="tools"><button data-act="peek" data-i="'+H.ld+'">كرتي</button><button data-act="roster">'+(rosterOpen?'خبّ':'اللاعبين')+'</button></div></div>'+
+ (rosterOpen?plistLM()+'<div style="height:12px"></div>':'')+body+
+ '<p class="c"><button class="link" data-act="end">'+(endArm?'متأكد؟ اضغط مرة ثانية لإنهاء الجولة':'إنهاء الجولة')+'</button></p>'+endSessBtn();
+}
+setInterval(function(){
+ if(view!=='game'||!lm()||H.phase!=='night')return;
+ var c=document.getElementById('lcd');if(c)c.textContent=Math.max(0,Math.ceil((H.sleepEnd-Date.now())/1000));
+ var k=document.getElementById('lskip');if(k)k.hidden=!(Date.now()-H.stepAt>SKIP_MS);
+},500);
+
 /* ===== render + routing ===== */
 function render(){
  var html;
@@ -656,10 +861,11 @@ function render(){
  else if(view==='setup')html=vSetup();
  else if(view==='deal')html=H.cfg?vDeal():vHome();
  else if(view==='peek')html=H.cfg?(H.ended?vEnded():vPeek()):vHome();
- else if(view==='game')html=(H.cfg&&H.ended)?vEnded():(H.cfg&&H.phase&&H.phase!=='deal')?vGame():vHome();
+ else if(view==='game')html=(H.cfg&&H.ended)?vEnded():(H.cfg&&H.phase&&H.phase!=='deal')?(lm()?vGameLM():vGame()):vHome();
  else html=vHome();
  if(html!==undefined)app.innerHTML=html;
  if(view==='game'&&H.phase==='day')tPaint();
+ if(view==='player'&&PL&&!PL.bad&&(PL.c.f&64))keepAwake();
  if(view==='game')paintConn();
 }
 function go(v){view=v;endArm=false;if(v!=='peek')flipped=false;render();try{window.scrollTo(0,0)}catch(e){}if(v==='game'||v==='deal')keepAwake()}
@@ -679,6 +885,7 @@ document.addEventListener('click',function(e){
  var a=b.getAttribute('data-act'),i=parseInt(b.getAttribute('data-i'),10);
  if(a!=='end')endArm=false;
  if(a!=='endsess')sessArm=false;
+ if(H.opts.leader||lm())unlockAudio();
  switch(a){
   case 'home':go('home');break;
   case 'leave':try{history.replaceState(null,'',baseUrl())}catch(x){location.hash=''}PL=null;go('home');break;
@@ -691,19 +898,32 @@ document.addEventListener('click',function(e){
   case 'm-':if(H.mafia>1){H.mafia--;save();render()}break;
   case 'm+':if(H.mafia<4){H.mafia++;save();render()}else toast('الحد الأعلى 4 مافيا');break;
   case 'go':{var pr=problem();if(pr){document.getElementById('se').innerHTML=pr;return}
-   var c={s:0,n:cleanNames(),m:H.mafia,f:flags()},rd=1,old=H.cfg,hadCfg=!!old;
+   clearTimeout(LT);closeAct();var c={s:0,n:cleanNames(),m:H.mafia,f:flags()},rd=1,old=H.cfg,hadCfg=!!old;
    if(old&&!H.ended&&sameCfg(old,c)){c.s=old.s;rd=(H.rd||1)+1}
    else{c.s=newSeed();if(old&&!H.ended)queuePost(topicOf(old),{v:1,st:'end',rd:H.rd,at:Date.now()})}
-   H.cfg=c;H.ended=false;H.sent='';dealRound(rd);save();pubState();ensurePres();go('deal');
+   H.cfg=c;H.ended=false;H.sent='';dealRound(rd);save();pubState();ensurePres();ensureAct();go('deal');
    if(rd>1)toast('نفس الجلسة، والأدوار انوزّعت من جديد');else if(hadCfg)toast('جلسة جديدة برقم '+sessNo(c)+'، أرسل رابطها للقروب');break}
-  case 'newround':dealRound((H.rd||1)+1);save();pubState();go('deal');toast('انوزّعت أدوار جديدة، وراحت لجوالاتهم');break;
-  case 'endsess':if(!sessArm){sessArm=true;render()}else{sessArm=false;tStop();H.ended=true;save();pubState();closePres();go('deal');toast('انتهت الجلسة')}break;
-  case 'reopen':if(H.cfg){H.ended=false;save();pubState();ensurePres();go(H.phase&&H.phase!=='deal'?'game':'deal');toast('رجعت الجلسة')}break;
+  case 'newround':clearTimeout(LT);dealRound((H.rd||1)+1);save();pubState();ensureAct();go('deal');toast('انوزّعت أدوار جديدة، وراحت لجوالاتهم');break;
+  case 'endsess':if(!sessArm){sessArm=true;render()}else{sessArm=false;tStop();clearTimeout(LT);H.ended=true;save();pubState();closePres();closeAct();go('deal');toast('انتهت الجلسة')}break;
+  case 'reopen':if(H.cfg){H.ended=false;save();pubState();ensurePres();ensureAct();lArm();go(H.phase&&H.phase!=='deal'?'game':'deal');toast('رجعت الجلسة')}break;
   case 'nshare':try{navigator.share({title:'لعبة المافيا',text:'افتح الرابط واضغط على اسمك عشان تشوف كرتك',url:gameLink(H.cfg,H.rd)}).catch(function(){})}catch(x){copyText(gameLink(H.cfg,H.rd))}break;
   case 'copylink':copyText(gameLink(H.cfg,H.rd));break;
   case 'peek':peekFrom=view;peekIdx=i;flipped=false;go('peek');break;
   case 'unpeek':go(peekFrom==='game'?'game':'deal');break;
-  case 'start':hist=[];H.phase='night';H.night=1;H.step=0;H.N={};H.log=['بدأت الجولة '+H.rd+'.'];save();go('game');break;
+  case 'start':hist=[];H.night=1;H.log=['بدأت الجولة '+H.rd+'.'];if(lm()){lStartNight();go('game');break}H.phase='night';H.step=0;H.N={};save();go('game');break;
+  case 'ldset':H.ldName=b.getAttribute('data-n');save();{var lp=document.getElementById('ldpick');if(lp)lp.innerHTML=ldPickHtml();var s1=document.getElementById('sum'),e1=document.getElementById('se'),p1=plan();if(s1)s1.textContent=p1.txt;if(e1)e1.innerHTML=p1.n>=4?problem():''}break;
+  case 'npick':NP.t=NP.sp==='mafia'&&NP.stage==='b'?NP.t:i;if(NP.sp==='mafia'&&NP.stage==='b')NP.s=i;render();break;
+  case 'npnone':if(NP.sp==='mafia')NP.s=-1;else NP.t=-1;render();break;
+  case 'npback':NP.stage='a';NP.s=null;render();break;
+  case 'npok':npOk();break;
+  case 'npretry':npSubmit();break;
+  case 'lskip':if(lm()&&H.phase==='night'){var sp0=lsteps()[H.step];if(sp0==='sniper')H.N.sniper='none';lAdvance()}break;
+  case 'lday':tStop();tLeft=tLen;H.phase='day';H.lpick=null;save();pubState();render();break;
+  case 'lvote':tStop();H.phase='lvote';H.lpick=null;save();render();break;
+  case 'lpick':H.lpick=i;save();render();break;
+  case 'lpicknone':H.lpick=-1;save();render();break;
+  case 'lexpel':if(H.lpick==null)return;if(H.lpick===-1){H.expelled=-1;H.winner=null;H.log.push('النهار '+H.night+': محد انطرد.')}else{var xx=H.lpick;P()[xx].alive=false;H.expelled=xx;H.winner=P()[xx].role===5?'jester':winCheck();H.log.push('النهار '+H.night+': انطرد '+nm(xx)+' ('+R[P()[xx].role].n+').')}H.phase='expel';save();pubState();render();try{window.scrollTo(0,0)}catch(x){}break;
+  case 'lnight':H.night++;lStartNight();render();try{window.scrollTo(0,0)}catch(x){}break;
   case 'pick':H.N[b.getAttribute('data-k')]=i;save();render();break;
   case 'none':H.N[b.getAttribute('data-k')]='none';save();render();break;
   case 'speak':speak(b.getAttribute('data-t'));break;
@@ -720,10 +940,10 @@ document.addEventListener('click',function(e){
    commit(function(){var x=t[0];P()[x].alive=false;H.expelled=x;H.winner=P()[x].role===5?'jester':winCheck();H.phase='expel';H.log.push('النهار '+H.night+': انطرد '+nm(x)+' ('+R[P()[x].role].n+').')});break}
   case 'novote':commit(function(){H.log.push('النهار '+H.night+': محد انطرد.');nextNight()});break;
   case 'nnight':commit(nextNight);try{window.scrollTo(0,0)}catch(x){}break;
-  case 'over':commit(function(){H.phase='over';H.log.push('انتهت الجولة.')});break;
+  case 'over':commit(function(){H.phase='over';H.log.push('انتهت الجولة.')});if(lm())pubState();break;
   case 'undo':if(hist.length){H=JSON.parse(hist.pop());save();tStop();tLeft=tLen;render()}break;
   case 'roster':rosterOpen=!rosterOpen;render();break;
-  case 'end':if(!endArm){endArm=true;render()}else{endArm=false;H.phase='over';H.winner=null;H.log.push('الحكم أنهى الجولة.');save();render()}break;
+  case 'end':if(!endArm){endArm=true;render()}else{endArm=false;clearTimeout(LT);H.phase='over';H.winner=null;H.log.push('الحكم أنهى الجولة.');save();if(lm())pubState();render()}break;
   case 'me':if(PL)PL.ask=i;render();break;
   case 'meok':if(PL&&PL.ask!=null){PL.name=PL.c.n[PL.ask];PL.ask=null;flipped=false;savePL();presSend('join')}render();try{window.scrollTo(0,0)}catch(x){}break;
   case 'meno':if(PL)PL.ask=null;render();break;
@@ -737,17 +957,19 @@ document.addEventListener('input',function(e){
  H.names[parseInt(ix,10)]=t.value;save();
  var s=document.getElementById('sum'),er=document.getElementById('se'),p=plan();
  if(s)s.textContent=p.txt;if(er)er.innerHTML=p.n>=4?problem():'';
+ var lp=document.getElementById('ldpick');if(lp)lp.innerHTML=ldPickHtml();
 });
 document.addEventListener('change',function(e){
- var t=e.target,o=t.getAttribute&&t.getAttribute('data-opt');
+ var t=e.target,o=t.getAttribute&&t.getAttribute('data-opt'),md=t.getAttribute&&t.getAttribute('data-mode');
+ if(md!=null){H.opts.leader=md==='1';save();render();return}
  if(o){H.opts[o]=t.checked;save();var s=document.getElementById('sum'),er=document.getElementById('se'),p=plan();if(s)s.textContent=p.txt;if(er)er.innerHTML=p.n>=4?problem():''}
  if(t.getAttribute&&t.getAttribute('data-tog')==='roles'){showRoles=t.checked;render()}
 });
 document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='Enter'&&t.getAttribute&&t.getAttribute('data-name')!=null){e.preventDefault();var ins=app.querySelectorAll('[data-name]'),k=parseInt(t.getAttribute('data-name'),10);if(k<ins.length-1)ins[k+1].focus();else t.blur()}});
 
 route();
-if(H.cfg&&view!=='player'){if(!H.ended)ensurePres();if(H.sent!==curKey()||Date.now()-(H.sentAt||0)>6*3600000)pubState()}
-window.__mafia={topicOf:topicOf,LV:function(){return LV},PRES:function(){return PRES},sessNo:sessNo,rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
+if(H.cfg&&view!=='player'){if(!H.ended){ensurePres();if(lm()){ensureAct();lArm()}}if(H.sent!==curKey()||Date.now()-(H.sentAt||0)>6*3600000)pubState()}
+window.__mafia={NP:function(){return NP},PL:function(){return PL},topicOf:topicOf,LV:function(){return LV},PRES:function(){return PRES},sessNo:sessNo,rolesFor:rolesFor,decCfg:decCfg,encCfg:encCfg,word:word,H:function(){return H}};
 })();
 </script>
 </body>
